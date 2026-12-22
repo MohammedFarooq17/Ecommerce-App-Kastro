@@ -43,8 +43,8 @@ pipeline {
                 ]) {
                     withSonarQubeEnv('sonar-server') {
                         sh '''
-                            mvn -B -s "$MAVEN_SETTINGS" sonar:sonar \
-                            -Dsonar.projectKey=EcommerceApp
+                           mvn -B -s "$MAVEN_SETTINGS" org.sonarsource.scanner.maven:sonar-maven-plugin:3.11.0.3922:sonar \
+                           -Dsonar.projectKey=EcommerceApp
                         '''
                     }
                 }
