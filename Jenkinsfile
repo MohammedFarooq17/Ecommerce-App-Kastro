@@ -41,7 +41,7 @@ pipeline {
                         variable: 'MAVEN_SETTINGS'
                     )
                 ]) {
-                    withSonarQubeEnv('SonarQube') {
+                    withSonarQubeEnv('sonar-server') {
                         sh '''
                             mvn -B -s "$MAVEN_SETTINGS" sonar:sonar \
                             -Dsonar.projectKey=EcommerceApp
