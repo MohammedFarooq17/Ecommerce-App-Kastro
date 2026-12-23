@@ -1,10 +1,17 @@
 
+
 pipeline {
     agent any
 
     tools {
         jdk 'JDK17'
         maven 'Maven-3.9.9'
+    }
+
+    environment {
+        AWS_REGION = 'ap-south-1'
+        AWS_ACCOUNT_ID = '866409326843'
+        ECR_REPOSITORY = 'ecommerce-app'
     }
 
     options {
@@ -43,8 +50,9 @@ pipeline {
                 ]) {
                     withSonarQubeEnv('sonar-server') {
                         sh '''
-                           mvn -B -s "$MAVEN_SETTINGS" org.sonarsource.scanner.maven:sonar-maven-plugin:3.11.0.3922:sonar \
-                           -Dsonar.projectKey=EcommerceApp
+                            mvn -B -s "$MAVEN_SETTINGS" \
+                            org.sonarsource.scanner.maven:sonar-maven-plugin:3.11.0.3922:sonar \
+                            -Dsonar.projectKey=EcommerceApp
                         '''
                     }
                 }
@@ -71,6 +79,61 @@ pipeline {
                 }
             }
         }
+
+        stage('Docker Build') {
+            steps {
+                sh '''
+                    IMAGE_URI="$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/$ECR_REPOSITORY"
+                    docker build -t "$IMAGE_URI:$BUILD_NUMBER" .
+                '''
+            }
+        }
+
+        stage('Trivy Image Scan') {
+            steps {
+                sh '''
+                    IMAGE_URI="$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/$ECR_REPOSITORY"
+
+                    trivy --config /dev/null image \
+                    --severity HIGH,CRITICAL \
+                    --exit-code 0 \
+                    --format table \
+                    --output trivy-image-report.txt \
+                    "$IMAGE_URI:$BUILD_NUMBER"
+                '''
+            }
+        }
+
+        stage('Push to ECR') {
+            steps {
+                sh '''
+                    #!/bin/bash
+                    set -euo pipefail
+
+                    IMAGE_URI="$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/$ECR_REPOSITORY"
+
+                    aws ecr get-login-password --region "$AWS_REGION" | \
+                    docker login --username AWS --password-stdin \
+                    "$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com"
+
+                    docker push "$IMAGE_URI:$BUILD_NUMBER"
+                '''
+            }
+        }
+
+        stage('Deploy to EKS') {
+            steps {
+                sh '''
+                    IMAGE_URI="$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/$ECR_REPOSITORY"
+
+                    kubectl set image deployment/ecommerce-app \
+                    ecommerce-app="$IMAGE_URI:$BUILD_NUMBER"
+
+                    kubectl rollout status deployment/ecommerce-app \
+                    --timeout=180s
+                '''
+            }
+        }
     }
 
     post {
@@ -79,6 +142,9 @@ pipeline {
                   allowEmptyResults: true
 
             archiveArtifacts artifacts: '**/target/*.war',
+                             allowEmptyArchive: true
+
+            archiveArtifacts artifacts: 'trivy-image-report.txt',
                              allowEmptyArchive: true
         }
     }
